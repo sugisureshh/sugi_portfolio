@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  : root{
+  :root{
     --bg:#0b0e14;
     --panel:#10141c;
     --panel-2:#0d1017;
@@ -108,12 +108,9 @@
   .sidebar-toggle{display:none;}
 
   .content{flex:1; min-width:0; padding:0;}
-  section.file{
-    padding:38px 40px; border-bottom:1px solid var(--border);
-    opacity:0; transform:translateY(18px);
-    transition:opacity .6s ease, transform .6s ease;
-  }
-  section.file.in-view{opacity:1; transform:translateY(0);}
+  section.file{padding:38px 40px; border-bottom:1px solid var(--border);}
+  section.file.will-animate{opacity:0; transform:translateY(18px); transition:opacity .6s ease, transform .6s ease;}
+  section.file.will-animate.in-view{opacity:1; transform:translateY(0);}
   section.file:last-child{border-bottom:none;}
   .file-path{
     font-family:var(--ui); font-size:11px; color:var(--dim); margin-bottom:18px;
@@ -766,14 +763,22 @@
   tabs.forEach(t => t.addEventListener('click', () => setActiveHref(t.getAttribute('href'))));
   treeLinks.forEach(t => t.addEventListener('click', () => setActiveHref(t.getAttribute('href'))));
 
-  // scroll-reveal + scroll-spy via IntersectionObserver
+  // scroll-reveal + scroll-spy via IntersectionObserver (progressive enhancement:
+  // sections are fully visible by default; JS only opts them into the fade-in)
   const fileSections = document.querySelectorAll('section.file');
-  const revealObserver = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if(entry.isIntersecting) entry.target.classList.add('in-view');
-    });
-  }, {threshold:0.08, rootMargin:'0px 0px -10% 0px'});
-  fileSections.forEach(s => revealObserver.observe(s));
+  if('IntersectionObserver' in window && !reducedMotion){
+    fileSections.forEach(s => s.classList.add('will-animate'));
+
+    const revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if(entry.isIntersecting) entry.target.classList.add('in-view');
+      });
+    }, {threshold:0.08, rootMargin:'0px 0px -10% 0px'});
+    fileSections.forEach(s => revealObserver.observe(s));
+
+    // safety net: if anything stalls, reveal everything after 2.5s no matter what
+    setTimeout(() => fileSections.forEach(s => s.classList.add('in-view')), 2500);
+  }
 
   const spyObserver = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
