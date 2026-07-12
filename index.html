@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>sugi@portfolio ~ Visual Studio Code</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0e14;
+    --panel:#10141c;
+    --panel-2:#0d1017;
+    --border:#232838;
+    --tab-active:#161b26;
+    --text:#c9d1d9;
+    --dim:#5b6472;
+    --kw:#c792ea;
+    --str:#89ca78;
+    --func:#61afef;
+    --num:#d19a66;
+    --cls:#e5c07b;
+    --accent:#e06c75;
+    --lineno:#3a4152;
+    --mono:'JetBrains Mono', monospace;
+    --ui:'Inter', sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:#05060a;
+    color:var(--text);
+    font-family:var(--mono);
+    padding:22px 16px 60px;
+    position:relative;
+    overflow-x:hidden;
+  }
+  #matrixBg{
+    position:fixed; inset:0; z-index:0; opacity:0.16; pointer-events:none;
+  }
+  ::selection{background:var(--kw); color:#0b0e14;}
+  :focus-visible{outline:2px solid var(--func); outline-offset:2px;}
+
+  .win{
+    position:relative; z-index:1;
+    max-width:1180px; margin:0 auto;
+    background:var(--bg);
+    border:1px solid var(--border);
+    border-radius:10px;
+    box-shadow:0 40px 80px -30px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.02);
+    overflow:hidden;
+  }
+
+  /* ---- window chrome ---- */
+  .win-bar{
+    display:flex; align-items:center; gap:14px;
+    padding:12px 16px; background:var(--panel-2); border-bottom:1px solid var(--border);
+    font-family:var(--ui);
+  }
+  .dots{display:flex; gap:8px;}
+  .dots span{width:11px; height:11px; border-radius:50%; display:inline-block;}
+  .d-red{background:#ff5f57;} .d-yel{background:#febc2e;} .d-grn{background:#28c840;}
+  .win-title{
+    flex:1; text-align:center; font-size:12.5px; color:var(--dim);
+    letter-spacing:0.2px;
+  }
+  .win-title b{color:var(--text); font-weight:600;}
+
+  /* ---- tab bar ---- */
+  .tab-bar{
+    display:flex; overflow-x:auto; background:var(--panel-2); border-bottom:1px solid var(--border);
+  }
+  .tab-bar::-webkit-scrollbar{height:0;}
+  .tab{
+    display:flex; align-items:center; gap:8px;
+    padding:11px 18px; font-size:12.5px; color:var(--dim);
+    border-right:1px solid var(--border); white-space:nowrap; text-decoration:none;
+    cursor:pointer; background:transparent; border-top:2px solid transparent;
+    transition:color .15s, background .15s;
+  }
+  .tab:hover{color:var(--text); background:rgba(255,255,255,0.02);}
+  .tab.active{color:var(--text); background:var(--tab-active); border-top:2px solid var(--func); box-shadow:inset 0 8px 14px -10px rgba(97,175,239,0.35);}
+  .tab .fd{width:8px; height:8px; border-radius:2px; flex:0 0 auto; transition:box-shadow .2s;}
+  .tab.active .fd{box-shadow:0 0 8px 1px currentColor;}
+  .fd-md{background:var(--func);} .fd-log{background:var(--dim);} .fd-json{background:var(--cls);}
+  .fd-cls{background:var(--kw);} .fd-sh{background:var(--str);} .fd-dir{background:var(--num);}
+
+  /* ---- layout: sidebar + content ---- */
+  .body-grid{display:flex;}
+  .sidebar{
+    width:220px; flex:0 0 220px; background:var(--panel-2);
+    border-right:1px solid var(--border); padding:18px 14px; font-size:12.5px;
+  }
+  .sidebar h4{
+    font-family:var(--ui); font-size:10.5px; letter-spacing:1.2px; color:var(--dim);
+    text-transform:uppercase; margin:0 0 10px;
+  }
+  .tree{list-style:none; margin:0 0 22px; padding:0;}
+  .tree li a{
+    display:flex; align-items:center; gap:8px; text-decoration:none; color:var(--dim);
+    padding:6px 4px 6px 8px; border-radius:4px; border-left:2px solid transparent;
+    transition:color .15s, background .15s, border-color .15s;
+  }
+  .tree li a:hover, .tree li a.active{color:var(--text); background:rgba(97,175,239,0.08); border-left-color:var(--func);}
+  .tree li a .fd{width:7px; height:7px; border-radius:2px; flex:0 0 auto;}
+  .sidebar-toggle{display:none;}
+
+  .content{flex:1; min-width:0; padding:0;}
+  section.file{
+    padding:38px 40px; border-bottom:1px solid var(--border);
+    opacity:0; transform:translateY(18px);
+    transition:opacity .6s ease, transform .6s ease;
+  }
+  section.file.in-view{opacity:1; transform:translateY(0);}
+  section.file:last-child{border-bottom:none;}
+  .file-path{
+    font-family:var(--ui); font-size:11px; color:var(--dim); margin-bottom:18px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .file-path .fd{width:8px;height:8px;border-radius:2px;}
+
+  /* ---- code block w/ line numbers ---- */
+  .code-block{
+    counter-reset:line;
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:14px 0;
+    font-size:13.3px;
+    line-height:1.75;
+    overflow-x:auto;
+  }
+  .code-block .line{display:flex;}
+  .code-block .line::before{
+    counter-increment:line; content:counter(line);
+    width:36px; flex:0 0 36px; text-align:right; padding-right:16px;
+    color:var(--lineno); user-select:none;
+  }
+  .code-block .line:hover{background:rgba(255,255,255,0.025);}
+  .code-block .txt{padding:0 20px 0 6px; white-space:pre-wrap; flex:1;}
+  .kw{color:var(--kw);} .str{color:var(--str);} .fn{color:var(--func);}
+  .num{color:var(--num);} .cls{color:var(--cls);} .cmt{color:var(--dim); font-style:italic;}
+  .tag{color:var(--accent);} .punc{color:var(--text); opacity:0.6;}
+
+  /* ---- boot terminal (hero) ---- */
+  .term{
+    background:var(--panel); border:1px solid var(--border); border-radius:8px;
+    padding:22px 24px; font-size:13.5px; min-height:220px;
+    box-shadow:0 0 0 1px rgba(97,175,239,0.06), 0 20px 40px -24px rgba(97,175,239,0.25);
+  }
+  .term .row{margin-bottom:9px;}
+  .prompt{color:var(--str);}
+  .out{color:var(--text); margin-left:2px;}
+  .cursor{display:inline-block; width:8px; height:15px; background:var(--func); vertical-align:middle; animation:blink 1s steps(1) infinite;}
+  @keyframes blink{50%{opacity:0;}}
+  @keyframes pulse-dot{0%,100%{box-shadow:0 0 0 0 rgba(137,202,120,0.55);} 50%{box-shadow:0 0 0 5px rgba(137,202,120,0);}}
+  .hero-name{
+    font-size:clamp(26px,4vw,42px); font-weight:800; color:var(--text); margin:26px 0 6px;
+    letter-spacing:-0.5px;
+  }
+  .hero-name .p{color:var(--dim);}
+  .hero-name .fn{color:var(--func); text-shadow:0 0 18px rgba(97,175,239,0.45);}
+  .hero-role{color:var(--dim); font-size:14.5px; margin:0 0 22px;}
+  .badges{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;}
+  .badge{
+    font-family:var(--ui); font-size:10.5px; font-weight:600; letter-spacing:0.3px;
+    padding:4px 10px; border-radius:4px; display:inline-flex; align-items:center; gap:6px;
+  }
+  .badge.b-green::before{
+    content:""; width:6px; height:6px; border-radius:50%; background:var(--str);
+    animation:pulse-dot 2s ease-in-out infinite;
+  }
+  .b-green{background:rgba(137,202,120,0.15); color:var(--str); border:1px solid rgba(137,202,120,0.35);}
+  .b-blue{background:rgba(97,175,239,0.15); color:var(--func); border:1px solid rgba(97,175,239,0.35);}
+  .b-purple{background:rgba(199,146,234,0.15); color:var(--kw); border:1px solid rgba(199,146,234,0.35);}
+  .b-yellow{background:rgba(229,192,123,0.15); color:var(--cls); border:1px solid rgba(229,192,123,0.35);}
+
+  h2.sec-heading{
+    font-family:var(--ui); font-size:19px; font-weight:700; color:var(--text);
+    margin:0 0 10px; position:relative; display:inline-flex; align-items:center; gap:9px;
+  }
+  h2.sec-heading::before{content:"//"; color:var(--func); font-family:var(--mono); font-weight:600; font-size:16px;}
+  h2.sec-heading::after{
+    content:""; position:absolute; left:0; bottom:-7px; height:2px; width:36px;
+    background:linear-gradient(90deg, var(--func), transparent);
+    border-radius:2px;
+  }
+  p.sec-sub{font-family:var(--ui); color:var(--dim); font-size:12.5px; margin:14px 0 20px;}
+
+  /* ---- git log style (experience) ---- */
+  .commit{padding:18px 0; border-top:1px solid var(--border);}
+  .commit:first-child{border-top:none; padding-top:4px;}
+  .commit-head{color:var(--num); font-size:13px;}
+  .commit-meta{color:var(--dim); font-size:12.5px; margin:4px 0 2px;}
+  .commit-meta b{color:var(--text); font-weight:500;}
+  .commit-msg{color:var(--text); font-weight:600; margin:12px 0 10px; font-size:14px;}
+  .commit ul{margin:0 0 10px; padding-left:20px; color:var(--text); font-size:13.2px;}
+  .commit ul li{margin-bottom:5px;}
+  .commit ul li::marker{color:var(--str); content:"+ ";}
+  .stat-line{font-size:11.5px; color:var(--dim);}
+  .stat-line .plus{color:var(--str);} .stat-line .minus{color:var(--accent);}
+
+  /* ---- repo cards (projects) ---- */
+  .repo-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  .repo-card{
+    position:relative; overflow:hidden;
+    border:1px solid var(--border); border-radius:8px; padding:18px 20px; background:var(--panel);
+    transition:transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+  }
+  .repo-card::before{
+    content:""; position:absolute; top:0; left:0; right:0; height:2px;
+    background:linear-gradient(90deg, var(--func), var(--kw), var(--str));
+    transform:scaleX(0); transform-origin:left; transition:transform .3s ease;
+  }
+  .repo-card:hover{transform:translateY(-3px); border-color:rgba(97,175,239,0.4); box-shadow:0 16px 30px -20px rgba(97,175,239,0.35);}
+  .repo-card:hover::before{transform:scaleX(1);}
+  .repo-top{display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;}
+  .repo-name{color:var(--func); font-weight:700; font-size:14.5px;}
+  .repo-star{
+    margin-left:auto; font-family:var(--ui); font-size:11px; color:var(--cls);
+    display:flex; align-items:center; gap:4px;
+  }
+  .repo-desc{color:var(--text); font-size:13px; margin:0 0 14px; opacity:0.9;}
+  .repo-foot{display:flex; align-items:center; gap:16px; font-family:var(--ui); font-size:11.5px; color:var(--dim); flex-wrap:wrap;}
+  .lang-dot{width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:5px;}
+  .repo-topics{display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;}
+  .topic{
+    font-family:var(--ui); font-size:10px; color:var(--func);
+    background:rgba(97,175,239,0.1); border-radius:12px; padding:2px 9px;
+  }
+  .repo-link{
+    display:inline-flex; align-items:center; gap:4px; margin-top:12px;
+    font-family:var(--ui); font-size:11.5px; font-weight:600; color:var(--func);
+    text-decoration:none;
+  }
+  .repo-link:hover{text-decoration:underline;}
+
+  /* ---- tech stack chip grid ---- */
+  .stack-cat{margin-bottom:26px;}
+  .stack-cat:last-child{margin-bottom:0;}
+  .stack-cat-label{
+    font-family:var(--ui); font-size:11px; font-weight:700; letter-spacing:1.1px;
+    text-transform:uppercase; color:var(--dim); margin:0 0 12px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .stack-cat-label::before{content:"//"; color:var(--lineno);}
+  .stack-grid{display:flex; flex-wrap:wrap; gap:10px;}
+  .stack-chip{
+    display:inline-flex; align-items:center; gap:9px;
+    padding:8px 14px 8px 8px; border-radius:7px; border:1px solid var(--border);
+    background:var(--panel); font-family:var(--ui); font-size:12.5px; color:var(--text);
+    transition:transform .15s, border-color .2s;
+  }
+  .stack-chip:hover{transform:translateY(-2px); border-color:var(--func); box-shadow:0 10px 20px -14px rgba(97,175,239,0.5);}
+  .stack-chip:hover .stack-ico{transform:scale(1.08);}
+  .stack-ico{
+    width:26px; height:26px; border-radius:5px; flex:0 0 auto;
+    display:flex; align-items:center; justify-content:center;
+    font-family:var(--mono); font-size:9.5px; font-weight:800; letter-spacing:-0.3px;
+    color:#0b0e14; transition:transform .15s ease;
+  }
+  .ic-kw{background:var(--kw);} .ic-str{background:var(--str);} .ic-func{background:var(--func);}
+  .ic-num{background:var(--num);} .ic-cls{background:var(--cls);} .ic-accent{background:var(--accent);}
+
+  /* ---- pkg list (awards) ---- */
+  .pkg-list{background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px 22px; font-size:13px;}
+  .pkg-line{padding:6px 8px; margin:0 -8px; color:var(--text); display:flex; gap:10px; align-items:baseline; border-radius:5px; border-left:2px solid transparent; transition:background .15s, border-color .15s;}
+  .pkg-line:hover{background:rgba(97,175,239,0.06); border-left-color:var(--func);}
+  .pkg-line .branch{color:var(--dim);}
+  .pkg-line .name{color:var(--cls);}
+  .pkg-line .ver{color:var(--num);}
+  .pkg-line .tagline{color:var(--dim); font-size:11.5px; margin-left:auto; font-family:var(--ui);}
+
+  /* ---- contribution grid ---- */
+  .contrib-wrap{background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:18px 22px;}
+  .contrib-label{font-family:var(--ui); font-size:11.5px; color:var(--dim); margin-bottom:12px;}
+  .contrib-grid{display:grid; grid-template-columns:repeat(26,1fr); gap:3px; margin-bottom:16px;}
+  .contrib-grid span{width:100%; padding-top:100%; border-radius:2px; display:block;}
+  .ext-item{margin-top:14px; padding-top:14px; border-top:1px solid var(--border);}
+  .ext-item h4{font-family:var(--ui); font-size:13.5px; color:var(--text); margin:0 0 4px;}
+  .ext-item p{font-family:var(--ui); font-size:12.5px; color:var(--dim); margin:0;}
+
+  /* ---- contact ---- */
+  .run-row{display:flex; gap:12px; margin-top:20px; flex-wrap:wrap;}
+  .run-btn{
+    font-family:var(--mono); font-size:12.5px; font-weight:600;
+    padding:11px 20px; border-radius:6px; text-decoration:none;
+    display:inline-flex; align-items:center; gap:8px; cursor:pointer; border:1px solid var(--border);
+    color:var(--text); background:var(--panel); transition:transform .15s, border-color .2s;
+  }
+  .run-btn:hover{transform:translateY(-2px); border-color:var(--func);}
+  .run-btn .p{color:var(--str);}
+  .footer-note{
+    padding:24px 40px; font-family:var(--ui); font-size:11px; color:var(--dim);
+    text-align:center; background:var(--panel-2); border-top:1px solid var(--border);
+  }
+
+  @media (max-width:880px){
+    .repo-grid{grid-template-columns:1fr;}
+    .sidebar{
+      position:fixed; top:0; left:0; bottom:0; z-index:60; transform:translateX(-100%);
+      transition:transform .25s ease; width:240px;
+    }
+    .sidebar.open{transform:translateX(0); box-shadow:20px 0 40px rgba(0,0,0,0.5);}
+    .sidebar-toggle{
+      display:inline-flex; align-items:center; gap:6px; background:none; border:1px solid var(--border);
+      color:var(--dim); font-family:var(--mono); font-size:11px; padding:6px 10px; border-radius:5px; cursor:pointer;
+    }
+    section.file{padding:28px 20px;}
+    .contrib-grid{grid-template-columns:repeat(18,1fr);}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:0.001ms !important; transition-duration:0.001ms !important;}
+    html{scroll-behavior:auto;}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="matrixBg"></canvas>
+
+<div class="win">
+  <div class="win-bar">
+    <div class="dots"><span class="d-red"></span><span class="d-yel"></span><span class="d-grn"></span></div>
+    <div class="win-title"><b>sugi@portfolio</b> — ~/resume — Visual Studio Code</div>
+    <button class="sidebar-toggle" id="sideToggle">☰ files</button>
+  </div>
+
+  <div class="tab-bar" id="tabBar">
+    <a class="tab active" href="#hero"><span class="fd fd-md"></span>welcome.sh</a>
+    <a class="tab" href="#profile"><span class="fd fd-md"></span>profile.md</a>
+    <a class="tab" href="#experience"><span class="fd fd-log"></span>experience.log</a>
+    <a class="tab" href="#projects"><span class="fd fd-dir"></span>projects/</a>
+    <a class="tab" href="#skills"><span class="fd fd-json"></span>skills.json</a>
+    <a class="tab" href="#stack"><span class="fd fd-dir"></span>stack/</a>
+    <a class="tab" href="#education"><span class="fd fd-cls"></span>education.class</a>
+    <a class="tab" href="#awards"><span class="fd fd-log"></span>awards.log</a>
+    <a class="tab" href="#languages"><span class="fd fd-json"></span>config.yaml</a>
+    <a class="tab" href="#focus"><span class="fd fd-json"></span>focus.yaml</a>
+    <a class="tab" href="#contact"><span class="fd fd-sh"></span>contact.sh</a>
+  </div>
+
+  <div class="body-grid">
+    <aside class="sidebar" id="sidebar">
+      <h4>Explorer</h4>
+      <ul class="tree">
+        <li><a href="#hero"><span class="fd fd-md"></span>welcome.sh</a></li>
+        <li><a href="#profile"><span class="fd fd-md"></span>profile.md</a></li>
+        <li><a href="#experience"><span class="fd fd-log"></span>experience.log</a></li>
+        <li><a href="#projects"><span class="fd fd-dir"></span>projects/</a></li>
+        <li><a href="#skills"><span class="fd fd-json"></span>skills.json</a></li>
+        <li><a href="#stack"><span class="fd fd-dir"></span>stack/</a></li>
+        <li><a href="#education"><span class="fd fd-cls"></span>education.class</a></li>
+        <li><a href="#awards"><span class="fd fd-log"></span>awards.log</a></li>
+        <li><a href="#languages"><span class="fd fd-json"></span>config.yaml</a></li>
+        <li><a href="#focus"><span class="fd fd-json"></span>focus.yaml</a></li>
+        <li><a href="#contact"><span class="fd fd-sh"></span>contact.sh</a></li>
+      </ul>
+      <h4>Status</h4>
+      <div style="color:var(--dim); font-size:11.5px; font-family:var(--ui); line-height:1.7;">
+        branch: <span style="color:var(--str);">main</span><br>
+        build: <span style="color:var(--str);">passing</span><br>
+        open_to_work: <span style="color:var(--cls);">true</span>
+      </div>
+    </aside>
+
+    <main class="content">
+
+      <!-- HERO / BOOT TERMINAL -->
+      <section class="file" id="hero">
+        <div class="file-path"><span class="fd fd-md"></span>welcome.sh — run</div>
+        <div class="term" id="termBoot"></div>
+        <div class="hero-name"><span class="p">const</span> <span class="fn">engineer</span> <span class="p">=</span> "Sugeneswaary Suresh"<span class="p">;</span></div>
+        <p class="hero-role">Electronic &amp; Computer Engineering Graduate — AI &amp; IoT Specialist, Lunas, Kedah</p>
+        <div class="badges">
+          <span class="badge b-green">open to work</span>
+          <span class="badge b-blue">cgpa: 3.70/4.00</span>
+          <span class="badge b-purple">best FYP 2025</span>
+          <span class="badge b-yellow">PCEP in progress</span>
+        </div>
+        <div class="run-row">
+          <a class="run-btn" href="mailto:sugisuresh05@gmail.com"><span class="p">$</span> ./contact.sh</a>
+          <a class="run-btn" href="#projects"><span class="p">$</span> cd projects/</a>
+        </div>
+      </section>
+
+      <!-- PROFILE.MD -->
+      <section class="file" id="profile">
+        <div class="file-path"><span class="fd fd-md"></span>profile.md</div>
+        <h2 class="sec-heading">Profile</h2>
+        <p class="sec-sub">rendered from markdown source</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="tag">#</span> <span class="cls">About Me</span></div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt">Motivated Electronic Computer Engineering graduate with a strong</div></div>
+          <div class="line"><div class="txt">foundation in **embedded systems, IoT, AI, and data science**.</div></div>
+          <div class="line"><div class="txt">Hands-on experience from an industry internship at Flextronics —</div></div>
+          <div class="line"><div class="txt">contributing to the Nexthop.AI project and Intel-related</div></div>
+          <div class="line"><div class="txt">manufacturing processes — plus an award-winning final year project.</div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt">Comfortable across <span class="fn">Python</span>, <span class="fn">SQL</span>, <span class="fn">OpenCV</span>, <span class="fn">ESP32</span>, and</div></div>
+          <div class="line"><div class="txt"><span class="fn">Raspberry&nbsp;Pi</span>. Currently pursuing the Cisco PCEP programmer</div></div>
+          <div class="line"><div class="txt">certification.</div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt"><span class="cmt">&lt;!-- open to embedded systems, IoT and AI engineering roles --&gt;</span></div></div>
+        </div>
+      </section>
+
+      <!-- EXPERIENCE.LOG -->
+      <section class="file" id="experience">
+        <div class="file-path"><span class="fd fd-log"></span>experience.log</div>
+        <h2 class="sec-heading">Experience</h2>
+        <p class="sec-sub">$ git log --stat --reverse</p>
+
+        <div class="commit">
+          <div class="commit-head">commit 7c1a09e <span style="color:var(--dim);">(HEAD -&gt; main, origin/main)</span></div>
+          <div class="commit-meta">Author: <b>Sugeneswaary Suresh</b> &lt;sugisuresh05@gmail.com&gt;</div>
+          <div class="commit-meta">Date:   Jan 2026 – May 2026</div>
+          <div class="commit-msg">Industrial Trainee @ Flextronics Technology Sdn. Bhd.</div>
+          <ul>
+            <li>Involved in the Nexthop.AI project and Intel-related electronics manufacturing processes</li>
+            <li>Supported engineers and technicians in maintenance, production, and system testing</li>
+            <li>Managed technical documentation, data entry, filing, and daily operational reports</li>
+            <li>Gained exposure to industry workflows in electronics manufacturing environments</li>
+          </ul>
+          <div class="stat-line">4 files changed, <span class="plus">+142 insertions</span>, <span class="minus">-6 deletions</span></div>
+        </div>
+
+        <div class="commit">
+          <div class="commit-head">commit 2f6b8d4</div>
+          <div class="commit-meta">Author: <b>Sugeneswaary Suresh</b> &lt;sugisuresh05@gmail.com&gt;</div>
+          <div class="commit-meta">Date:   May 2025 – Oct 2025</div>
+          <div class="commit-msg">Barista (Part-Time)</div>
+          <ul>
+            <li>Delivered customer service and beverage preparation in a fast-paced cafe environment</li>
+            <li>Developed strong communication, multitasking, and teamwork skills</li>
+            <li>Maintained cleanliness, stock inventory, and workspace organisation</li>
+          </ul>
+          <div class="stat-line">2 files changed, <span class="plus">+58 insertions</span>, <span class="minus">-2 deletions</span></div>
+        </div>
+      </section>
+
+      <!-- PROJECTS -->
+      <section class="file" id="projects">
+        <div class="file-path"><span class="fd fd-dir"></span>projects/</div>
+        <h2 class="sec-heading">Key Projects</h2>
+        <p class="sec-sub">$ ls -la --sort=stars</p>
+        <div class="repo-grid">
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">pocketCFO</span>
+              <span class="repo-star">★ Featured</span>
+            </div>
+            <p class="repo-desc">Personal finance management app built for streamers and creators — track expenses and manage multiple side incomes in one place.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--num);"></span>Python</span>
+            </div>
+            <div class="repo-topics"><span class="topic">finance</span><span class="topic">creator-tools</span></div>
+            <a class="repo-link" href="#">View Repo →</a>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">masterapp</span>
+              <span class="repo-star">★ Featured</span>
+            </div>
+            <p class="repo-desc">School management tool built for teachers to register and view student information, streamlining day-to-day administrative tasks.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--str);"></span>Google Apps Script</span>
+            </div>
+            <div class="repo-topics"><span class="topic">education</span><span class="topic">admin-tools</span></div>
+            <a class="repo-link" href="#">View Repo →</a>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">bug-report-generator</span>
+            </div>
+            <p class="repo-desc">Describe the error you're seeing and what you were doing when it happened — generates suggested fix code and flags whether the issue is high or low priority.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--kw);"></span>GitHub</span>
+            </div>
+            <div class="repo-topics"><span class="topic">dev-tools</span><span class="topic">automation</span></div>
+            <a class="repo-link" href="#">View Repo →</a>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">airdrawer</span>
+            </div>
+            <p class="repo-desc">Browser app that turns your webcam into a drawing tool — point your hand at the camera and your fingertip becomes a paintbrush.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--func);"></span>JavaScript</span>
+              <span>Computer Vision</span>
+            </div>
+            <div class="repo-topics"><span class="topic">webcam</span><span class="topic">hand-tracking</span></div>
+            <a class="repo-link" href="#">View Repo →</a>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">drowsiness-detection-system</span>
+              <span class="repo-star">★ Best FYP · Penang 2025</span>
+            </div>
+            <p class="repo-desc">Real-time driver fatigue alert system: eye-blink detection over live webcam feed, with an IoT notification path to family members.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--num);"></span>Python</span>
+              <span>Raspberry Pi</span>
+              <span>Jun 2024 – Sep 2025</span>
+            </div>
+            <div class="repo-topics"><span class="topic">opencv</span><span class="topic">iot</span><span class="topic">computer-vision</span></div>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">smart-pedestrian-crossing</span>
+            </div>
+            <p class="repo-desc">IoT-enabled pedestrian crossing system built on ESP32 with LED signals and buzzer alerts to improve street safety.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--func);"></span>C++</span>
+              <span>ESP32</span>
+              <span>2024</span>
+            </div>
+            <div class="repo-topics"><span class="topic">esp32</span><span class="topic">iot</span><span class="topic">hardware</span></div>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">portfolio-ui-ux-site</span>
+            </div>
+            <p class="repo-desc">Responsive website design project applying modern UI/UX design principles end to end.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--cls);"></span>HTML/CSS</span>
+              <span>2025</span>
+            </div>
+            <div class="repo-topics"><span class="topic">ui-ux</span><span class="topic">web-design</span></div>
+          </div>
+
+          <div class="repo-card">
+            <div class="repo-top">
+              <span class="repo-name">relational-db-optimiser</span>
+            </div>
+            <p class="repo-desc">MySQL relational database applying CQI principles, with query performance optimisation across the schema.</p>
+            <div class="repo-foot">
+              <span><span class="lang-dot" style="background:var(--str);"></span>SQL</span>
+              <span>Jan – Jun 2025</span>
+            </div>
+            <div class="repo-topics"><span class="topic">mysql</span><span class="topic">database</span></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- SKILLS.JSON -->
+      <section class="file" id="skills">
+        <div class="file-path"><span class="fd fd-json"></span>skills.json</div>
+        <h2 class="sec-heading">Skills</h2>
+        <p class="sec-sub">$ cat skills.json</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="punc">{</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"languages"</span>: [<span class="str">"Python"</span>, <span class="str">"SQL"</span>, <span class="str">"MATLAB"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"hardware"</span>: [<span class="str">"ESP32"</span>, <span class="str">"Raspberry Pi"</span>, <span class="str">"Arduino"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"domains"</span>: [<span class="str">"OpenCV / Computer Vision"</span>, <span class="str">"IoT &amp; Hardware Integration"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"web"</span>: [<span class="str">"UI/UX Design"</span>, <span class="str">"Web Development"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"cisco_tracks"</span>: [<span class="str">"Data Science"</span>, <span class="str">"Cybersecurity Fundamentals"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"tools"</span>: [<span class="str">"Google Workspace"</span>, <span class="str">"Microsoft Office"</span>, <span class="str">"System Testing"</span>]<span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="fn">"soft_skills"</span>: [</div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="str">"Problem-Solving &amp; Analytical Thinking"</span><span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="str">"Team Collaboration &amp; Leadership"</span><span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="str">"Adaptability &amp; Fast Learning"</span><span class="punc">,</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="str">"Communication &amp; Presentation"</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;]</div></div>
+          <div class="line"><div class="txt"><span class="punc">}</span></div></div>
+        </div>
+      </section>
+
+      <!-- TECH STACK -->
+      <section class="file" id="stack">
+        <div class="file-path"><span class="fd fd-dir"></span>stack/</div>
+        <h2 class="sec-heading">Tech Stack</h2>
+        <p class="sec-sub">$ tree stack/ --tools</p>
+
+        <div class="stack-cat">
+          <div class="stack-cat-label">frontend</div>
+          <div class="stack-grid">
+            <span class="stack-chip"><span class="stack-ico ic-num">H5</span>HTML5</span>
+            <span class="stack-chip"><span class="stack-ico ic-func">C3</span>CSS3</span>
+            <span class="stack-chip"><span class="stack-ico ic-cls">JS</span>JavaScript</span>
+            <span class="stack-chip"><span class="stack-ico ic-kw">Fg</span>Figma</span>
+            <span class="stack-chip"><span class="stack-ico ic-accent">UX</span>UI/UX Design</span>
+          </div>
+        </div>
+
+        <div class="stack-cat">
+          <div class="stack-cat-label">backend &amp; data</div>
+          <div class="stack-grid">
+            <span class="stack-chip"><span class="stack-ico ic-num">Py</span>Python</span>
+            <span class="stack-chip"><span class="stack-ico ic-func">C++</span>C++</span>
+            <span class="stack-chip"><span class="stack-ico ic-str">GAS</span>Google Apps Script</span>
+            <span class="stack-chip"><span class="stack-ico ic-cls">SQL</span>MySQL</span>
+            <span class="stack-chip"><span class="stack-ico ic-accent">Fs</span>Firestore</span>
+          </div>
+        </div>
+
+        <div class="stack-cat">
+          <div class="stack-cat-label">hardware &amp; iot</div>
+          <div class="stack-grid">
+            <span class="stack-chip"><span class="stack-ico ic-str">E32</span>ESP32</span>
+            <span class="stack-chip"><span class="stack-ico ic-num">Ard</span>Arduino</span>
+            <span class="stack-chip"><span class="stack-ico ic-kw">RPi</span>Raspberry Pi</span>
+            <span class="stack-chip"><span class="stack-ico ic-func">MPL</span>MPLAB</span>
+            <span class="stack-chip"><span class="stack-ico ic-cls">Pr</span>Proteus</span>
+            <span class="stack-chip"><span class="stack-ico ic-accent">CAD</span>AutoCAD</span>
+          </div>
+        </div>
+
+        <div class="stack-cat">
+          <div class="stack-cat-label">ai &amp; platforms</div>
+          <div class="stack-grid">
+            <span class="stack-chip"><span class="stack-ico ic-func">CV</span>OpenCV</span>
+            <span class="stack-chip"><span class="stack-ico ic-accent">TF</span>TensorFlow</span>
+            <span class="stack-chip"><span class="stack-ico ic-num">SM</span>AWS SageMaker</span>
+            <span class="stack-chip"><span class="stack-ico ic-kw">Cl</span>Claude / Anthropic AI</span>
+            <span class="stack-chip"><span class="stack-ico ic-str">Git</span>GitHub</span>
+            <span class="stack-chip"><span class="stack-ico ic-cls">VS</span>VS Code</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- EDUCATION.CLASS -->
+      <section class="file" id="education">
+        <div class="file-path"><span class="fd fd-cls"></span>education.class</div>
+        <h2 class="sec-heading">Education</h2>
+        <p class="sec-sub">$ cat education.class</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="kw">class</span> <span class="cls">Education</span> <span class="punc">{</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="kw">constructor</span>() <span class="punc">{</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">this</span>.institution &nbsp;= <span class="str">"Politeknik Seberang Perai"</span><span class="punc">;</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">this</span>.programme &nbsp;&nbsp;= <span class="str">"Diploma in Electronic Engineering (Computer)"</span><span class="punc">;</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">this</span>.cgpa &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;= <span class="num">3.70</span> <span class="cmt">// out of 4.00</span><span class="punc">;</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">this</span>.completion &nbsp;= <span class="str">"May 2026"</span><span class="punc">;</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;<span class="punc">}</span></div></div>
+          <div class="line"><div class="txt"><span class="punc">}</span></div></div>
+        </div>
+      </section>
+
+      <!-- AWARDS.LOG -->
+      <section class="file" id="awards">
+        <div class="file-path"><span class="fd fd-log"></span>awards.log</div>
+        <h2 class="sec-heading">Certifications &amp; Awards</h2>
+        <p class="sec-sub">$ npm ls --global --depth=0</p>
+        <div class="pkg-list">
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">best-fyp-award-penang</span><span class="ver">@2025.0.0</span><span class="tagline">★ headline award</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">cisco-intro-to-data-science</span><span class="ver">@2025.0.0</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">ai-and-machine-learning-concepts</span><span class="ver">@2025.0.0</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">intro-to-ai-use-cases</span><span class="ver">@2025.0.0</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">intro-to-sagemaker-ai</span><span class="ver">@2025.0.0</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">python-essentials-pcep</span><span class="ver">@2026.0.0-beta</span><span class="tagline">in progress</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">cisco-cybersecurity-programmer</span><span class="ver">@2026.0.0-beta</span><span class="tagline">in progress</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">claude-101</span><span class="ver">@2026.0.0</span><span class="tagline">Anthropic Academy</span></div>
+          <div class="pkg-line"><span class="branch">├──</span><span class="name">ai-fluency-frameworks-and-foundations</span><span class="ver">@2026.0.0</span><span class="tagline">Anthropic Academy</span></div>
+          <div class="pkg-line"><span class="branch">└──</span><span class="name">ai-fluency-for-builders</span><span class="ver">@2026.0.0</span><span class="tagline">Anthropic Academy</span></div>
+        </div>
+      </section>
+
+      <!-- CONFIG.YAML (languages + involvement) -->
+      <section class="file" id="languages">
+        <div class="file-path"><span class="fd fd-json"></span>config.yaml</div>
+        <h2 class="sec-heading">Languages &amp; Involvement</h2>
+        <p class="sec-sub">$ cat config.yaml</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="fn">languages</span><span class="punc">:</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;english: <span class="str">fluent</span> &nbsp;<span class="cmt"># 92%</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;malay: &nbsp;&nbsp;<span class="str">fluent</span> &nbsp;<span class="cmt"># 92%</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;tamil: &nbsp;&nbsp;<span class="str">expert</span> &nbsp;<span class="cmt"># 100%</span></div></div>
+        </div>
+
+        <div style="height:22px;"></div>
+
+        <div class="contrib-wrap">
+          <div class="contrib-label">community &amp; volunteer activity</div>
+          <div class="contrib-grid" id="contribGrid"></div>
+          <div class="ext-item">
+            <h4>MIYC Bukit Mertajam</h4>
+            <p>Active member contributing to community programs and youth initiatives.</p>
+          </div>
+          <div class="ext-item">
+            <h4>Air Banun 3.0 — Program Committee &amp; Volunteer</h4>
+            <p>Participated in CSR and community service activities as part of the organising committee.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOCUS.YAML -->
+      <section class="file" id="focus">
+        <div class="file-path"><span class="fd fd-json"></span>focus.yaml</div>
+        <h2 class="sec-heading">Current Focus &amp; Interests</h2>
+        <p class="sec-sub">$ cat focus.yaml</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="fn">current_focus</span><span class="punc">:</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Full-stack web development</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">AI-powered application development</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">IoT system design &amp; embedded firmware</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">UI/UX design for functional digital products</span></div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt"><span class="fn">learning</span><span class="punc">:</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Advanced Python frameworks</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Artificial Intelligence &amp; Machine Learning integration</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Cloud technologies and scalable architectures</span></div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt"><span class="fn">open_to</span><span class="punc">:</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Freelance opportunities</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Open-source collaborations</span></div></div>
+          <div class="line"><div class="txt">&nbsp;&nbsp;- <span class="str">Innovative engineering projects</span></div></div>
+        </div>
+      </section>
+
+      <!-- CONTACT.SH -->
+      <section class="file" id="contact">
+        <div class="file-path"><span class="fd fd-sh"></span>contact.sh</div>
+        <h2 class="sec-heading">Contact</h2>
+        <p class="sec-sub">$ ./contact.sh</p>
+        <div class="code-block">
+          <div class="line"><div class="txt"><span class="cmt">#!/bin/bash</span></div></div>
+          <div class="line"><div class="txt"><span class="kw">echo</span> <span class="str">"Let's build something."</span></div></div>
+          <div class="line"><div class="txt">phone=<span class="str">"+60 11-5507 2275"</span></div></div>
+          <div class="line"><div class="txt">email=<span class="str">"sugisuresh05@gmail.com"</span></div></div>
+          <div class="line"><div class="txt">location=<span class="str">"Lunas, Kedah, MY"</span></div></div>
+          <div class="line"><div class="txt"></div></div>
+          <div class="line"><div class="txt"><span class="cmt"># reference: Puan Juliah Binti Sulaiman, Academic Advisor, Politeknik Seberang Perai</span></div></div>
+          <div class="line"><div class="txt"><span class="cmt"># tel: 013-531 7072 · email: juliah@psp.edu.my</span></div></div>
+        </div>
+        <div class="run-row">
+          <a class="run-btn" href="tel:+601155072275"><span class="p">$</span> call --now</a>
+          <a class="run-btn" href="mailto:sugisuresh05@gmail.com"><span class="p">$</span> mail --compose</a>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div class="footer-note">© 2026 Sugeneswaary Suresh — compiled without errors, 0 warnings</div>
+</div>
+
+<script>
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // sidebar mobile toggle
+  const sidebar = document.getElementById('sidebar');
+  document.getElementById('sideToggle').addEventListener('click', () => {
+    sidebar.classList.toggle('open');
+  });
+  sidebar.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sidebar.classList.remove('open')));
+
+  // tab + sidebar active state, click AND scroll-spy driven
+  const tabs = document.querySelectorAll('.tab');
+  const treeLinks = document.querySelectorAll('.tree a');
+  function setActiveHref(href){
+    tabs.forEach(x => x.classList.toggle('active', x.getAttribute('href') === href));
+    treeLinks.forEach(x => x.classList.toggle('active', x.getAttribute('href') === href));
+  }
+  tabs.forEach(t => t.addEventListener('click', () => setActiveHref(t.getAttribute('href'))));
+  treeLinks.forEach(t => t.addEventListener('click', () => setActiveHref(t.getAttribute('href'))));
+
+  // scroll-reveal + scroll-spy via IntersectionObserver
+  const fileSections = document.querySelectorAll('section.file');
+  const revealObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if(entry.isIntersecting) entry.target.classList.add('in-view');
+    });
+  }, {threshold:0.08, rootMargin:'0px 0px -10% 0px'});
+  fileSections.forEach(s => revealObserver.observe(s));
+
+  const spyObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if(entry.isIntersecting) setActiveHref('#' + entry.target.id);
+    });
+  }, {threshold:0, rootMargin:'-45% 0px -50% 0px'});
+  fileSections.forEach(s => spyObserver.observe(s));
+
+  // ambient matrix-rain backdrop
+  (function matrixRain(){
+    const canvas = document.getElementById('matrixBg');
+    const ctx = canvas.getContext('2d');
+    let w, h, cols, drops;
+    const chars = '01アイウエオカキクケコ<>{}[]/;=+-*'.split('');
+
+    function resize(){
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      cols = Math.floor(w / 16);
+      drops = new Array(cols).fill(0).map(() => Math.random() * -50);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    if(reducedMotion){ return; } // respect reduced motion: leave backdrop blank/static
+
+    function draw(){
+      ctx.fillStyle = 'rgba(5,6,10,0.06)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.font = '14px "JetBrains Mono", monospace';
+      for(let i=0;i<cols;i++){
+        const text = chars[Math.floor(Math.random()*chars.length)];
+        const x = i * 16;
+        const y = drops[i] * 16;
+        ctx.fillStyle = Math.random() < 0.06 ? '#e5c07b' : '#89ca78';
+        ctx.fillText(text, x, y);
+        if(y > h && Math.random() > 0.975) drops[i] = 0;
+        drops[i]++;
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  })();
+
+  // boot terminal typing sequence
+  const bootLines = [
+    {p:'$ whoami', o:'sugeneswaary_suresh'},
+    {p:'$ role --current', o:'Electronic Computer Engineering Graduate · AI & IoT Specialist'},
+    {p:'$ status --check', o:'OPEN_TO_WORK = true'},
+    {p:'$ location', o:'Lunas, Kedah, MY'}
+  ];
+  const term = document.getElementById('termBoot');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function typeLine(container, text, cb){
+    let i = 0;
+    const span = document.createElement('span');
+    container.appendChild(span);
+    if(reduced){ span.textContent = text; cb && cb(); return; }
+    const iv = setInterval(() => {
+      span.textContent += text[i];
+      i++;
+      if(i >= text.length){ clearInterval(iv); cb && cb(); }
+    }, 18);
+  }
+
+  function runBoot(idx){
+    if(idx >= bootLines.length){
+      const c = document.createElement('span');
+      c.className = 'cursor';
+      term.appendChild(c);
+      return;
+    }
+    const row = document.createElement('div');
+    row.className = 'row';
+    const p = document.createElement('span');
+    p.className = 'prompt';
+    row.appendChild(p);
+    term.appendChild(row);
+    typeLine(p, bootLines[idx].p, () => {
+      const outRow = document.createElement('div');
+      outRow.className = 'row';
+      const o = document.createElement('span');
+      o.className = 'out';
+      o.textContent = '> ';
+      outRow.appendChild(o);
+      term.appendChild(outRow);
+      const span = document.createElement('span');
+      outRow.appendChild(span);
+      typeLine(span, bootLines[idx].o, () => runBoot(idx + 1));
+    });
+  }
+  runBoot(0);
+
+  // decorative contribution grid
+  const grid = document.getElementById('contribGrid');
+  const shades = ['rgba(137,202,120,0.08)','rgba(137,202,120,0.25)','rgba(137,202,120,0.5)','rgba(137,202,120,0.8)','rgba(137,202,120,1)'];
+  let seed = 42;
+  function rnd(){ seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+  for(let i=0;i<130;i++){
+    const cell = document.createElement('span');
+    const r = rnd();
+    const level = r < 0.35 ? 0 : r < 0.55 ? 1 : r < 0.75 ? 2 : r < 0.9 ? 3 : 4;
+    cell.style.background = shades[level];
+    grid.appendChild(cell);
+  }
+</script>
+
+</body>
+</html>
